@@ -1,0 +1,13 @@
+[package]
+name = "spl-vector"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The SPL Token Transfer(250) vector the interpreter's own tests use (research's `spl_transfer`),
+# printed as the two word lists `rand-guest run` takes: --public (the ELF) and --input (the
+# serialized instruction). Needs the circuits checkout next to this folder.
+[dependencies]
+rand_zkvm = { path = "../../../circuits/research" }
+
+[workspace]
