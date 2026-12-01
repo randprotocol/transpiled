@@ -1,0 +1,66 @@
+# Builds and runs tools/spl-vector against the circuits repo's main, so the tool cannot stop
+# building unnoticed again (it did once: research moved to patched Plonky3 crates that this tool's
+# workspace root did not patch). The layout is the one the README asks for: the circuits checkout
+# next to this repo, at ../circuits. Weekly as well as on pushes, because circuits moves on its own.
+# Every `uses:` is pinned by commit sha, as in the other randprotocol repos.
+name: spl-vector
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: transpiled
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: randprotocol/zkp-circuits
+          ref: main
+          path: circuits
+      # The tool's rust-toolchain.toml pins 1.98.1, the circuits toolchain.
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable (branch head, 2026-10-05)
+        with:
+          toolchain: "1.98.1"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: transpiled/tools/spl-vector
+      - name: circuits revision
+        run: git -C circuits log -1 --format='circuits %h %s'
+      # Not --locked: the lock follows circuits main, which this job tracks on purpose; a
+      # dependency bump there must not fail this job, only an API break should.
+      - name: build
+        working-directory: transpiled/tools/spl-vector
+        run: cargo build --release
+      - name: run, and compare with the committed vectors
+        working-directory: transpiled/tools/spl-vector
+        run: |
+          out=$(mktemp -d)
+          ./target/release/spl-vector "$out"
+          # The private input (the serialized Transfer(250) instruction) must match exactly.
+          cmp ../../vectors/spl-transfer.input "$out/spl-transfer.input"
+          # The public input starts with the ELF, which must match the committed words exactly.
+          # circuits ZKVM-116 appended the sysvar block ([n_sysvars, ...], one 0 word for this
+          # call) after the ELF, which the committed file predates, so compare the ELF prefix.
+          words() { awk '{ for (i = 1; i <= NF; i++) print $i }' "$1"; }
+          words ../../vectors/spl-transfer.public > "$out/committed"
+          n=$(( $(wc -l < "$out/committed") ))
+          words "$out/spl-transfer.public" > "$out/fresh"
+          head -n "$n" "$out/fresh" > "$out/prefix"
+          cmp "$out/committed" "$out/prefix"
+          echo "spl-vector OK: input identical, ELF prefix identical ($n words)"
