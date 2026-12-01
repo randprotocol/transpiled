@@ -11,3 +11,13 @@ publish = false
 rand_zkvm = { path = "../../../circuits/research" }
 
 [workspace]
+
+# circuits/research builds against three patched Plonky3 crates (`circuits/vendor/PROVENANCE.md`),
+# but a dependency's `[patch]` table does not apply to the crate that depends on it: only the
+# workspace root's does. Without these lines Cargo resolves crates.io p3-batch-stark 0.7.0, which
+# lacks functions research calls, and this tool stops building. Keep in step with the
+# `[patch.crates-io]` section of circuits/research/Cargo.toml.
+[patch.crates-io]
+p3-batch-stark = { path = "../../../circuits/vendor/p3-batch-stark" }
+p3-fri = { path = "../../../circuits/vendor/p3-fri" }
+p3-merkle-tree = { path = "../../../circuits/vendor/p3-merkle-tree" }
